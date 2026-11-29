@@ -1,0 +1,6 @@
+{
+  "name": "Ma Sói — Bảng Quản Trò",
+  "description": "Công cụ điều phối Ma Sói chuyên nghiệp ưu tiên offline cho Quản trò với chân dung nhân vật minh họa, chuẩn luật Ultimate Werewolf Deluxe và kết nối bàn chơi thời gian thực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

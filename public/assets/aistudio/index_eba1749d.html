@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dracula">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#282a36" />
+  <title>Ma Sói — Quản Trò</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐺</text></svg>">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=20261123i" />
+</head>
+<body class="min-h-screen bg-base-300 text-base-content pb-24">
+
+  <div class="host-shell-el navbar bg-base-100 sticky top-0 z-30 border-b border-base-content/10 px-3">
+    <div class="flex-1 gap-2 items-center min-w-[160px]">
+      <span class="text-2xl">🐺</span>
+      <div class="min-w-0">
+        <h1 class="font-extrabold text-sm sm:text-base leading-tight truncate">Ma Sói</h1>
+        <div class="flex items-center gap-1.5">
+          <span id="headerPhaseText" class="text-[11px] opacity-75 truncate">Chuẩn bị ván chơi</span>
+          <span id="headerRoomBadge" onclick="openRoomModal()" class="badge badge-xs badge-secondary cursor-pointer hidden">Phòng: ----</span>
+        </div>
+      </div>
+    </div>
+    <div class="flex-none flex flex-wrap gap-1 justify-end">
+      <button onclick="openRoomModal()" class="btn btn-xs btn-secondary">🚪 QR</button>
+      <button id="btnUndo" onclick="undoLastAction()" disabled class="btn btn-xs btn-warning btn-outline">↩️ Hoàn tác</button>
+      <button onclick="document.getElementById('wikiModal').showModal()" class="btn btn-xs btn-info btn-outline">📘 Luật</button>
+      <select onchange="document.documentElement.setAttribute('data-theme', this.value)" class="select select-bordered select-xs">
+        <option value="dracula">Tối</option>
+        <option value="night">Đêm</option>
+        <option value="luxury">Vàng</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="clientShell" class="hidden min-h-screen flex-col">
+    <div class="bg-base-100/95 backdrop-blur sticky top-0 z-30 border-b border-base-content/10 px-3 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+        <span class="text-lg shrink-0">🐺</span>
+        <span class="badge badge-secondary badge-xs font-bold shrink-0" id="cRoomCodeText">#----</span>
+        <button onclick="renameMyClientSeat()" class="text-xs font-extrabold truncate min-w-0 max-w-[44vw] hover:underline text-left">👤 <span id="cMyNameText">Người chơi</span> ✏️</button>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button onclick="document.getElementById('wikiModal').showModal()" class="btn btn-xs btn-info btn-outline">📘 Luật</button>
+        <button onclick="leaveClientRoom()" class="btn btn-xs btn-error btn-outline">🚪 Rời</button>
+      </div>
+    </div>
+
+    <div class="flex-1 w-full max-w-xl mx-auto p-3 flex flex-col">
+      <!-- 1. PHONG CHO CHIA BAI -->
+      <div id="cViewSetup" class="space-y-3 my-auto py-4">
+        <div class="card bg-base-100 border border-secondary/30 shadow-lg text-center">
+          <div class="card-body p-5 space-y-2">
+            <div class="text-4xl animate-pulse">🃏</div>
+            <h2 class="font-extrabold text-base text-secondary">Đang chờ Quản trò chia bài...</h2>
+            <p class="text-xs opacity-75">Bạn đã ngồi vào bàn. Hãy bấm tên ở góc trên để đổi tên thật cho Quản trò dễ gọi.</p><button id="cLobbyRenameBtn" onclick="renameMyClientSeat()" class="btn btn-sm btn-secondary btn-outline mt-1 font-bold">✏️ Đổi tên của tôi</button>
+          </div>
+        </div>
+        <div class="card bg-base-100 border border-base-content/10">
+          <div class="card-body p-3 space-y-2">
+            <div class="text-xs font-bold opacity-80">👥 Người đang ngồi tại bàn:</div>
+            <div id="cLobbyPlayers" class="flex flex-wrap gap-1.5"></div>
+            <div class="text-xs font-bold opacity-80 pt-2 border-t border-base-content/10">🃏 Bộ bài dự kiến:</div>
+            <div id="cLobbyDeck" class="flex flex-wrap gap-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. MAN HINH BAN DEM OLED -->
+      <div id="cViewNight" class="hidden flex-1 flex flex-col items-center justify-center text-center space-y-5 py-8 text-neutral-300">
+        <div class="space-y-2">
+          <div class="text-5xl">🌙</div>
+          <h2 class="font-extrabold text-xl tracking-wide text-neutral-200" id="cNightTitle">🌙 Đêm thứ 1</h2>
+          <p class="text-xs opacity-65 max-w-xs mx-auto">Cả làng hãy nhắm mắt lại và lắng nghe Quản trò điều phối.</p>
+        </div>
+        <div id="cNightPeekBox" class="hidden w-full max-w-sm p-4 rounded-2xl bg-neutral-900 border border-primary/50 space-y-1 text-base-content"></div>
+        <div class="flex flex-col gap-2 w-full max-w-xs pt-2">
+          <button onpointerdown="setPeekClientCard(true,'cNightPeekBox')" onpointerup="setPeekClientCard(false,'cNightPeekBox')" onpointerleave="setPeekClientCard(false,'cNightPeekBox')" onpointercancel="setPeekClientCard(false,'cNightPeekBox')" oncontextmenu="return false" class="btn btn-sm btn-outline border-white/20 text-neutral-300 no-select-hold h-11">👁️ Nhấn giữ nếu quên vai</button>
+          <button id="cNightHybridBtn" onclick="openHybridClaimModal()" class="btn btn-sm btn-secondary btn-outline hidden">🃏 Khai báo vai bài giấy</button>
+        </div>
+      </div>
+
+      <!-- 3. BAN NGAY & KET THUC -->
+      <div id="cViewDay" class="hidden space-y-3">
+        <div id="cClockCard" class="card bg-base-100 border border-warning/35 shadow-sm">
+          <div class="card-body p-3 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="badge badge-warning badge-sm font-extrabold" id="cDayPhaseBadge">☀️ NGÀY THỨ 1</span>
+                <span class="badge badge-ghost badge-xs" id="cTimerStateBadge">Chờ đếm</span>
+              </div>
+              <div class="clock-digits font-extrabold text-3xl text-warning" id="cTimerText">02:00</div>
+            </div>
+            <progress id="cTimerProgress" class="progress progress-warning w-full h-2" value="120" max="120"></progress>
+            <div class="text-[11px] opacity-60 text-right">Đồng hồ điều khiển bởi Quản trò</div>
+          </div>
+        </div>
+
+        <div class="card bg-base-100 border border-primary/30 shadow-sm">
+          <div class="card-body p-3 space-y-2 text-center">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold opacity-80">🃏 Lá bài bí mật của tôi</span>
+              <span id="cMyAliveBadge" class="badge badge-xs badge-success font-bold">🟢 Đang sống</span>
+            </div>
+            <div id="cPeekRevealBox" class="hidden p-3 rounded-xl bg-base-200 border border-primary/40 space-y-1"></div>
+            <div class="flex gap-2">
+              <button onpointerdown="setPeekClientCard(true,'cPeekRevealBox')" onpointerup="setPeekClientCard(false,'cPeekRevealBox')" onpointerleave="setPeekClientCard(false,'cPeekRevealBox')" onpointercancel="setPeekClientCard(false,'cPeekRevealBox')" oncontextmenu="return false" class="btn btn-sm btn-primary flex-1 font-bold no-select-hold h-10">👁️ Nhấn giữ để soi bài</button>
+              <button id="cHybridClaimBtn" onclick="openHybridClaimModal()" class="btn btn-sm btn-secondary btn-outline font-bold h-10 hidden">🃏 Nhập vai</button>
+            </div>
+          </div>
+        </div>
+
+        <div role="tablist" class="tabs tabs-boxed bg-base-100 border border-base-content/10 p-1 grid grid-cols-2">
+          <a role="tab" id="ctab-vote" onclick="switchClientSubTab('vote')" class="tab tab-sm font-bold tab-active">🗳️ Bỏ phiếu</a>
+          <a role="tab" id="ctab-log" onclick="switchClientSubTab('log')" class="tab tab-sm font-bold">📜 Nhật ký</a>
+        </div>
+
+        <div id="cDayVotePanel" class="space-y-2">
+          <div id="cVoteStatusBanner" class="hidden"></div>
+          <div id="cPlayersVoteList" class="space-y-2"></div>
+          <details class="bg-base-100 border border-base-content/10 rounded-xl px-3 py-2">
+            <summary class="text-xs font-bold opacity-75 cursor-pointer select-none">🃏 Xem danh sách vai có trong ván</summary>
+            <div id="cDayDeckBox" class="flex flex-wrap gap-1 pt-2"></div>
+          </details>
+        </div>
+
+        <div id="cDayLogPanel" class="hidden space-y-2">
+          <div id="cPublicLogsList" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="host-shell-el max-w-3xl mx-auto p-2.5 sm:p-5">
+
+    <section id="tab-setup" class="space-y-3.5 pb-16">
+
+      <div class="card bg-base-100 shadow border border-base-content/10">
+        <div class="card-body p-3.5">
+          <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+            <div>
+              <h2 class="font-bold text-sm text-primary">1. Kịch bản</h2>
+              <p class="text-[11px] opacity-65">Điểm cân bằng gần <b>0</b> = cân sức.</p>
+            </div>
+            <button onclick="openSaveComboModal()" class="btn btn-xs btn-secondary">💾 Lưu Gói riêng</button>
+          </div>
+          <div role="tablist" class="tabs tabs-boxed bg-base-200 p-1 mb-2.5 grid grid-cols-4">
+            <a role="tab" onclick="switchComboCategory('popular')" id="ctab-popular" class="tab tab-xs font-semibold tab-active">🔥 Cơ bản</a>
+            <a role="tab" onclick="switchComboCategory('famous')" id="ctab-famous" class="tab tab-xs font-semibold">🏆 Chuẩn</a>
+            <a role="tab" onclick="switchComboCategory('chaos')" id="ctab-chaos" class="tab tab-xs font-semibold">🤪 Đa phe</a>
+            <a role="tab" onclick="switchComboCategory('mine')" id="ctab-mine" class="tab tab-xs font-semibold">⭐ Riêng (<span id="myComboCount">0</span>)</a>
+          </div>
+          <div id="comboCardsGrid" class="grid sm:grid-cols-2 gap-2"></div>
+        </div>
+      </div>
+
+      <div class="collapse collapse-arrow bg-base-100 border border-base-content/10 shadow">
+        <input type="checkbox" id="collapseDeckToggle" />
+        <div class="collapse-title font-semibold text-sm flex flex-col items-start gap-1.5 pr-10">
+          <span class="leading-tight">🃏 Chọn Role (Bài)</span>
+          <div class="flex flex-wrap gap-1.5 items-center">
+            <span class="badge badge-primary badge-sm font-bold">Số bài: <b id="uiRoleCount" class="ml-1 text-warning">0</b></span>
+            <span class="badge badge-neutral badge-sm font-bold" id="uiBalanceBadge">⚖️ Cân bằng: 0</span>
+          </div>
+        </div>
+        <div class="collapse-content space-y-2.5">
+          <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-base-content/10">
+            <input id="roleSearchInput" type="text" oninput="renderRoleSetup()" placeholder="🔍 Tìm Role..." class="input input-bordered input-sm w-full sm:w-64" />
+            <div class="flex gap-1.5 w-full sm:w-auto">
+              <button onclick="autoBalanceDeckToPlayers()" class="btn btn-xs btn-accent flex-1">⚡ Tự khớp số người</button><button onclick="document.getElementById('customRoleModal').showModal()" class="btn btn-xs btn-outline">+ Chế bài</button>
+              <button onclick="ROLES_DB.forEach(r=>state.roleCounts[r.id]=0);renderRoleSetup()" class="btn btn-xs btn-ghost text-error">Reset = 0</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            <button onclick="filterRoleSetup('selected')" id="filter-selected" class="btn btn-xs btn-outline">✅ Đang chọn</button>
+            <button onclick="filterRoleSetup('all')" id="filter-all" class="btn btn-xs btn-primary">Tất cả</button>
+            <button onclick="filterRoleSetup('villager')" id="filter-villager" class="btn btn-xs btn-outline">🛡️ Phe Dân</button>
+            <button onclick="filterRoleSetup('character')" id="filter-character" class="btn btn-xs btn-outline">✨ Dân Mở Rộng</button>
+            <button onclick="filterRoleSetup('wolf')" id="filter-wolf" class="btn btn-xs btn-outline">🐺 Phe Sói</button>
+            <button onclick="filterRoleSetup('monster')" id="filter-monster" class="btn btn-xs btn-outline">🧛 Đổi Phe & Phe 3</button>
+          </div>
+          <div id="roleListContainer" class="grid sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto custom-scroll pr-1"></div>
+        </div>
+      </div>
+
+      <div class="card bg-base-100 shadow border border-base-content/10">
+        <div class="card-body p-3.5 space-y-2">
+          <div class="flex justify-between items-center">
+            <div>
+              <h2 class="font-bold text-sm text-primary">2. Người chơi (<span id="uiPlayerCount">0</span>)</h2>
+              <p class="text-[11px] opacity-65">💡 Nhập đúng <b>thứ tự vòng tròn ngồi</b> (để Thám tử, Mất ngủ, Yêu tinh, Kẻ đánh bom, Chất nhầy tính chuẩn 2 người cạnh bên).</p>
+            </div>
+            <button onclick="clearPlayers()" class="btn btn-xs btn-ghost text-error">Xóa hết</button>
+          </div>
+          <div class="join w-full">
+            <input id="playerInput" type="text" placeholder="Nhập tên, cách nhau bằng dấu phẩy"
+                   onkeydown="if(event.key==='Enter') addPlayer()" class="input input-bordered input-sm join-item w-full" />
+            <button onclick="addPlayer()" class="btn btn-primary btn-sm join-item px-4 font-bold">+ Thêm</button>
+          </div>
+          <div id="setupPlayerBadges" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto custom-scroll pt-1"></div>
+        </div>
+      </div>
+
+      <div class="card bg-base-100 shadow border border-primary/40">
+        <div class="card-body p-3.5 space-y-3">
+          <h2 class="font-bold text-sm text-warning">3. Cách chia bài</h2>
+          <div class="grid sm:grid-cols-2 gap-2">
+            <label class="label cursor-pointer justify-start gap-3 bg-base-200 p-3 rounded-xl border border-primary/30">
+              <input type="radio" name="dealMode" value="auto" checked class="radio radio-primary" />
+              <div class="text-xs">
+                <b class="text-sm text-primary">🎰 Máy chia</b>
+                <div class="opacity-75 mt-0.5">Xáo bài 3D, phát bí mật về từng máy.</div>
+              </div>
+            </label>
+            <label class="label cursor-pointer justify-start gap-3 bg-base-200 p-3 rounded-xl border border-secondary/30">
+              <input type="radio" name="dealMode" value="physical" class="radio radio-secondary" />
+              <div class="text-xs">
+                <b class="text-sm text-secondary">🃏 Bài giấy</b>
+                <div class="opacity-75 mt-0.5">Bốc bài thật rồi tự nhập vai vào App.</div>
+              </div>
+            </label>
+          </div>
+          <button onclick="startNewGame()" class="btn btn-primary w-full font-extrabold text-base h-12 shadow-xl">🌙 BẮT ĐẦU</button>
+        </div>
+      </div>
+
+      <details class="bg-base-100 border border-secondary/30 rounded-2xl p-3">
+        <summary class="text-xs font-bold text-secondary cursor-pointer select-none">📲 Mở mã QR tại bàn (Tùy chọn)</summary>
+        <div class="pt-2.5 space-y-2">
+          <p class="text-xs opacity-75" id="setupRoomQuickStatus">Không bắt buộc. Chỉ mở khi muốn mỗi người ngồi cùng bàn xem bài trên máy riêng.</p>
+          <div class="flex gap-2">
+            <button onclick="createOnlineRoom()" class="btn btn-sm btn-secondary flex-1 font-bold">➕ Tạo mã QR</button>
+            <button onclick="openRoomModal('join')" class="btn btn-sm btn-outline btn-secondary flex-1 font-bold">📲 Nhập Mã / QR</button>
+          </div>
+        </div>
+      </details>
+
+      <div id="setupStickyBar" class="sticky bottom-16 z-20 bg-base-100/95 backdrop-blur border border-primary/40 rounded-2xl p-2.5 shadow-xl flex items-center justify-between gap-2">
+        <div class="text-xs leading-tight">
+          <div id="stickySetupSummary">👥 <b>0</b> người • 🃏 <b>0</b> bài</div>
+          <div class="opacity-65 text-[11px]">Sẵn sàng chia bài Offline</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="stickyFitBtn" onclick="fitRolesToPlayerCount()" class="btn btn-xs btn-warning font-bold hidden">⚡ Khớp bài</button>
+          <button onclick="startNewGame()" class="btn btn-sm btn-primary font-extrabold px-4">🌙 Bắt đầu</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-night" class="hidden space-y-3.5">
+      <div class="flex flex-wrap justify-between items-center bg-base-100 p-3 rounded-2xl border border-base-content/10 gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-2xl">🌙</span>
+          <div>
+            <h2 class="font-bold text-base" id="cycleTitle">Đêm thứ 1</h2>
+            <button onclick="openNightJumpModal()" class="text-xs text-primary font-bold underline underline-offset-2 cursor-pointer" id="nightStepCounter">Bước 1 ▾</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="openHybridClaimModal()" class="btn btn-xs btn-secondary btn-outline px-2">🃏 Bài giấy</button>
+          <button onclick="toggleNightViewMode()" id="btnViewMode" class="btn btn-xs btn-ghost px-2">📋 Hết</button>
+          <button onclick="resolveNightAndStartDay()" class="btn btn-warning btn-xs font-bold px-2.5">☀️ Sáng</button>
+        </div>
+      </div>
+      <div id="nightQuickFilterWrap" class="hidden">
+        <input id="nightQuickFilterInput" type="text" oninput="filterNightButtons(this.value)" placeholder="🔍 Lọc nhanh tên người chơi (khi bàn > 10 người)..." class="input input-bordered input-sm w-full" />
+      </div>
+      <div id="nightStepsContainer" class="space-y-3"></div>
+      <div id="stepNavButtons" class="fixed left-0 right-0 z-30 px-2.5 pointer-events-none">
+        <div class="max-w-3xl mx-auto flex justify-between items-center gap-2 p-2 bg-base-100/95 backdrop-blur rounded-2xl border border-primary/40 shadow-2xl pointer-events-auto">
+          <button onclick="prevNightStep()" id="btnPrevStep" class="btn btn-neutral btn-sm h-11 flex-1 font-bold">⬅️ Bước trước</button>
+          <button onclick="nextNightStep()" id="btnNextStep" class="btn btn-primary btn-sm h-11 flex-1 font-extrabold">Tiếp theo ➡️</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-board" class="hidden space-y-3">
+      <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-info/10 border border-info/30 host-only-ctrl">
+        <div class="text-xs leading-snug" id="dayGmGuideText">🧭 <b>Hướng dẫn Quản trò:</b> Đọc ai chết đêm qua rồi bấm <b>▶️ Bắt đầu</b> thảo luận.</div>
+        <button onclick="toggleBoardPrivacy()" id="btnTogglePrivacyTop" class="btn btn-xs btn-warning btn-outline shrink-0 font-bold">🙈 Ẩn vai</button>
+      </div>
+      <div class="card bg-base-100 border border-warning/30 shadow-sm">
+        <div class="card-body p-3 space-y-2">
+          <div class="flex justify-between items-center gap-2">
+            <div>
+              <h3 class="font-bold text-sm text-warning">⏱️ Thảo luận</h3>
+              <span class="text-xs opacity-80">Đang sống: <b id="statAlive" class="text-success">0</b> <span class="host-only-ctrl">• Phe Sói: <b id="statWolves" class="text-error">0</b></span> <span id="statDoubleVoteBadge" class="badge badge-xs badge-error hidden">🧨 Treo 2 người!</span></span>
+            </div>
+            <div class="clock-digits font-extrabold text-3xl text-warning" id="timerText">02:00</div>
+          </div>
+          <progress id="timerProgress" class="progress progress-warning w-full h-2" value="120" max="120"></progress>
+          <div class="flex flex-wrap justify-between items-center gap-1.5 host-only-ctrl pt-1">
+            <div class="flex flex-wrap items-center gap-1">
+              <button onclick="toggleTimerRun()" id="btnTimerToggle" class="btn btn-xs btn-warning font-bold h-8 px-3">▶️ Bắt đầu</button>
+              <button onclick="adjustTimer(-30)" class="btn btn-xs btn-neutral h-8">-30s</button>
+              <button onclick="adjustTimer(30)" class="btn btn-xs btn-neutral h-8">+30s</button>
+              <button onclick="autoTimerByAlive()" class="btn btn-xs btn-accent btn-outline h-8">⚡ Theo người sống</button>
+            </div>
+            <div class="join">
+              <input id="customTimerInput" type="number" value="120" min="10" step="10" class="input input-bordered input-xs w-14 h-8 join-item text-center" />
+              <button onclick="setCustomTimer(document.getElementById('customTimerInput').value)" class="btn btn-xs btn-neutral h-8 join-item">Đặt giây</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 host-only-ctrl">
+        <button onclick="resolveDayVotes()" class="btn btn-error font-extrabold h-11 text-xs sm:text-sm shadow">⚖️ Biện hộ</button>
+        <button onclick="startNextNight()" class="btn btn-primary font-extrabold h-11 text-xs sm:text-sm shadow">🌙 Sang Đêm ➡️</button>
+      </div>
+
+      <details class="bg-base-100 border border-base-content/10 rounded-xl px-3 py-2 host-only-ctrl">
+        <summary class="text-xs font-bold cursor-pointer select-none opacity-80">🛠️ Tiện ích</summary>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2">
+          <button onclick="toggleBoardPrivacy()" id="btnTogglePrivacy" class="btn btn-xs btn-outline btn-warning h-8">🙈 Ẩn vai trên bàn</button>
+          <button onclick="openPassAndPlayModal()" class="btn btn-xs btn-outline btn-secondary h-8">📱 Chuyền máy</button>
+          <button onclick="openHybridClaimModal()" class="btn btn-xs btn-outline btn-accent h-8">🃏 Bài giấy</button>
+          <button onclick="restartSameRoomGame()" class="btn btn-xs btn-outline btn-success h-8">🔄 Ván mới</button>
+        </div>
+      </details>
+
+      <div id="boardPlayersGrid" class="grid sm:grid-cols-2 gap-2.5"></div>
+    </section>
+
+    <section id="tab-log" class="hidden space-y-4">
+      <div class="card bg-base-100 shadow border border-base-content/10">
+        <div class="card-body p-4">
+          <div class="flex justify-between items-center mb-2">
+            <h2 class="font-bold text-sm text-primary">📜 Nhật ký ván đấu</h2>
+            <button onclick="speakLastLog()" class="btn btn-xs btn-outline">🔊 Đọc mới nhất</button>
+          </div>
+          <div id="logTimeline" class="space-y-2 text-xs max-h-96 overflow-y-auto custom-scroll pr-1"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="roomModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box space-y-3 p-4">
+      <h3 class="font-extrabold text-lg text-secondary flex items-center gap-2">🚪 Mã QR & Vào bàn</h3>
+      <div role="tablist" class="tabs tabs-boxed bg-base-200 p-1 grid grid-cols-2">
+        <a role="tab" id="rtab-host" onclick="switchRoomTab('host')" class="tab tab-sm font-bold tab-active">👑 Quản trò</a>
+        <a role="tab" id="rtab-join" onclick="switchRoomTab('join')" class="tab tab-sm font-bold">📲 Người chơi</a>
+      </div>
+
+      <div id="roomHostPanel" class="space-y-3 text-center">
+        <div class="p-3 rounded-2xl bg-base-200 border border-secondary/30 space-y-2">
+          <div class="text-xs opacity-75">Mã ID Phòng của bạn (Đưa mã hoặc QR cho người chơi):</div>
+          <div class="clock-digits font-extrabold text-4xl tracking-widest text-secondary" id="uiRoomCode">----</div>
+          <div class="flex justify-center my-2">
+            <img id="uiRoomQrImg" src="" alt="QR Code" class="w-40 h-40 rounded-xl border-4 border-white bg-white p-1 hidden" />
+          </div>
+          <div class="text-xs text-success font-semibold" id="uiRoomConnectedCnt">Đang chờ tạo phòng...</div>
+          <div class="flex justify-center gap-2 pt-1">
+            <button onclick="createOnlineRoom()" class="btn btn-sm btn-secondary font-bold">🔄 Tạo mã mới</button>
+            <button onclick="copyRoomLink()" class="btn btn-sm btn-outline">📋 Copy Link</button><button onclick="closeOnlineRoom()" class="btn btn-sm btn-error btn-outline">❌ Đóng Phòng</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="roomJoinPanel" class="hidden space-y-3">
+        <div class="form-control">
+          <label class="label py-1"><span class="label-text text-xs font-bold">1. Tên của bạn:</span></label>
+          <input id="joinPlayerNameInput" type="text" maxlength="20" placeholder="VD: Minh, Lan, Hùng..." onkeydown="if(event.key==='Enter') joinOnlineRoom()" class="input input-bordered text-center font-bold text-base" />
+        </div>
+        <div class="form-control">
+          <label class="label py-1"><span class="label-text text-xs font-bold">2. Mã phòng:</span></label>
+          <input id="joinRoomCodeInput" type="text" maxlength="6" placeholder="VD: 48291" onkeydown="if(event.key==='Enter') joinOnlineRoom()" class="input input-bordered text-center font-mono text-xl font-bold uppercase" />
+        </div>
+        <div id="joinRoomStatus" class="text-xs text-center min-h-[1rem]"></div>
+        <button id="btnJoinRoom" onclick="joinOnlineRoom()" class="btn btn-secondary w-full font-extrabold h-12">🚀 VÀO BÀN</button>
+      </div>
+
+      <div class="modal-action"><form method="dialog"><button class="btn btn-sm btn-ghost">Đóng</button></form></div>
+    </div>
+  </dialog>
+
+  <dialog id="shuffleAnimationModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box text-center space-y-4 p-5">
+      <div class="badge badge-primary badge-md font-bold">🎰 ĐANG CHIA BÀI</div>
+      <div id="shuffleCardBox" class="p-6 rounded-3xl bg-base-200 border-2 border-primary shuffle-anim my-2 min-h-[190px] flex flex-col justify-center items-center">
+        <div class="text-6xl mb-2" id="shuffleIcon">🐺</div>
+        <div class="font-extrabold text-xl text-warning" id="shuffleRoleName">Đang xáo bộ bài...</div>
+        <div class="text-xs opacity-75 mt-1" id="shufflePlayerTarget">Đang phân bổ ngẫu nhiên vào các ghế...</div>
+      </div>
+      <progress id="shuffleProgressBar" class="progress progress-primary w-full h-3" value="0" max="100"></progress>
+      <div id="shuffleDoneActions" class="hidden space-y-2">
+        <p class="text-xs text-success font-bold">✅ Đã xáo và chia vai ngẫu nhiên cho toàn bộ người chơi!</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="document.getElementById('shuffleAnimationModal').close();openPassAndPlayModal()" class="btn btn-secondary font-bold">📱 Xem bài từng người</button>
+          <button onclick="document.getElementById('shuffleAnimationModal').close()" class="btn btn-primary font-bold">🌙 Vào Đêm 1 ngay</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="hybridClaimModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box space-y-3 p-4 max-w-xl">
+      <h3 class="font-extrabold text-base text-secondary">🃏 Nhập Role bài giấy</h3>
+      <p class="text-xs opacity-75">Chọn tên bạn và lá bài vừa bốc:</p>
+      <div class="form-control">
+        <label class="label py-1"><span class="label-text text-xs font-bold">1. Chọn Người chơi / Ghế của bạn:</span></label>
+        <select id="hybridPlayerSelect" onchange="renderHybridRoleChoices()" class="select select-bordered select-sm w-full font-bold"></select>
+      </div>
+      <div>
+        <div class="text-xs font-bold mb-1.5">2. Chạm vào Vai trò bạn đã bốc ngoài đời:</div>
+        <div id="hybridRoleButtonsGrid" class="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto custom-scroll pr-1"></div>
+      </div>
+      <div id="hybridValidationMsg" class="text-xs p-2 rounded-xl bg-base-200"></div>
+      <div class="modal-action">
+        <form method="dialog"><button class="btn btn-sm btn-primary font-bold">Hoàn tất & Đóng</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="defenseModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box text-center space-y-3 p-4">
+      <div class="badge badge-error badge-md font-bold animate-pulse">⚖️ BIỆN HỘ</div>
+      <h3 class="font-extrabold text-xl text-warning" id="defPlayerName">Người chơi</h3>
+      <p class="text-xs opacity-80" id="defVoteInfo">Đang đứng trên giàn treo cổ với số phiếu cao nhất</p>
+
+      <div class="p-4 rounded-2xl bg-base-200 border border-warning/30 space-y-2">
+        <div class="text-xs uppercase tracking-wider opacity-70" id="defTimerLabel">⏱️ Đồng hồ Biện hộ (30 giây)</div>
+        <div class="clock-digits font-extrabold text-5xl text-warning" id="defTimerText">00:30</div>
+        <progress id="defTimerBar" class="progress progress-warning w-full h-2.5" value="30" max="30"></progress>
+        <div id="defTimerControls" class="flex justify-center gap-2 pt-1">
+          <button onclick="toggleDefenseTimer()" id="btnDefTimer" class="btn btn-sm btn-warning font-bold">⏸️ Tạm dừng</button>
+          <button onclick="resetDefenseTimer(state.defenseDuration || 30)" class="btn btn-sm btn-neutral">🔄 Đặt lại</button>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-2xl bg-base-200/70 border border-base-content/10 space-y-2">
+        <div class="text-xs font-bold text-primary">🗳️ Phán quyết sinh tử:</div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div id="boxVerdictKill" class="p-2 rounded-xl bg-error/10 border border-error/30 transition-all">
+            <div class="text-xs font-bold text-error mb-1">👎 TREO CỔ</div>
+            <div class="join w-full justify-center">
+              <button onclick="adjVerdict('kill',-1)" class="btn btn-xs sm:btn-sm btn-neutral join-item px-2.5 def-host-only">-</button>
+              <span id="verdictKillCnt" class="btn btn-xs sm:btn-sm btn-ghost no-animation join-item font-extrabold text-base text-error px-2.5">0</span>
+              <button onclick="adjVerdict('kill',1)" class="btn btn-xs sm:btn-sm btn-error join-item px-2.5">+</button>
+            </div>
+          </div>
+          <div id="boxVerdictSave" class="p-2 rounded-xl bg-success/10 border border-success/30 transition-all">
+            <div class="text-xs font-bold text-success mb-1">👍 THA MẠNG</div>
+            <div class="join w-full justify-center">
+              <button onclick="adjVerdict('save',-1)" class="btn btn-xs sm:btn-sm btn-neutral join-item px-2.5 def-host-only">-</button>
+              <span id="verdictSaveCnt" class="btn btn-xs sm:btn-sm btn-ghost no-animation join-item font-extrabold text-base text-success px-2.5">0</span>
+              <button onclick="adjVerdict('save',1)" class="btn btn-xs sm:btn-sm btn-success join-item px-2.5">+</button>
+            </div>
+          </div>
+        </div>
+        <div id="martyrSacrificeBox" class="hidden pt-1">
+          <button onclick="executeMartyrSacrifice()" class="btn btn-xs btn-secondary w-full font-bold">🛡️ Thiếu Nữ nhận hy sinh thế chỗ cho người này!</button>
+        </div>
+      </div>
+
+      <div class="pt-1" id="defHostActionBox">
+        <button id="btnConfirmVerdict" onclick="confirmVerdictByVotes()" class="btn btn-primary w-full font-extrabold h-12 text-sm shadow-lg">⚖️ CHỐT TREO / THA</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="saveComboModal" class="modal">
+    <div class="modal-box space-y-3">
+      <h3 class="font-bold text-base text-secondary">💾 Lưu bộ bài</h3>
+      <input id="myComboName" type="text" placeholder="Đặt tên gói..." class="input input-bordered input-sm w-full" />
+      <input id="myComboDesc" type="text" placeholder="Ghi chú ngắn..." class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button onclick="confirmSaveMyCombo()" class="btn btn-sm btn-secondary font-bold">Lưu</button>
+        <form method="dialog"><button class="btn btn-sm btn-ghost">Hủy</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="hunterShootModal" class="modal">
+    <div class="modal-box text-center space-y-3">
+      <h3 class="font-extrabold text-xl text-error">🏹 THỢ SĂN NỔ SÚNG!</h3>
+      <p class="text-sm" id="hunterModalDesc">Thợ Săn vừa chết! Chọn 1 người bị bắn kéo theo:</p>
+      <div id="hunterTargetsBox" class="grid grid-cols-2 gap-2 my-3"></div>
+      <div class="modal-action justify-center"><button onclick="skipHunterShot()" class="btn btn-sm btn-ghost">Bắn lên trời (Bỏ qua)</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="customRoleModal" class="modal">
+    <div class="modal-box space-y-3">
+      <h3 class="font-bold text-base text-accent">✨ Tạo Role mới</h3>
+      <input id="customName" type="text" placeholder="Tên nhân vật..." class="input input-bordered input-sm w-full" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="customIcon" type="text" value="🃏" class="input input-bordered input-sm" />
+        <select id="customTeam" class="select select-bordered select-sm">
+          <option value="villager">🛡️ Phe Dân</option>
+          <option value="wolf">🐺 Phe Sói</option>
+          <option value="third">🃏 Phe Thứ 3</option>
+        </select>
+      </div>
+      <textarea id="customDesc" rows="2" placeholder="Mô tả kỹ năng..." class="textarea textarea-bordered text-xs w-full"></textarea>
+      <div class="modal-action">
+        <button onclick="saveCustomRole()" class="btn btn-sm btn-accent">Lưu</button>
+        <form method="dialog"><button class="btn btn-sm btn-ghost">Đóng</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="wikiModal" class="modal">
+    <div class="modal-box max-w-3xl">
+      <h3 class="font-bold text-base text-primary mb-2">📘 Tra cứu Role</h3>
+      <input id="wikiSearch" type="text" oninput="renderWikiModal()" placeholder="🔍 Tìm Role..." class="input input-bordered input-sm w-full mb-3" />
+      <div id="wikiContent" class="grid sm:grid-cols-2 gap-2 max-h-96 overflow-y-auto custom-scroll pr-1 text-xs"></div>
+      <div class="modal-action"><form method="dialog"><button class="btn btn-sm">Đóng</button></form></div>
+    </div>
+  </dialog>
+
+  <dialog id="passPlayModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box text-center space-y-3">
+      <h3 class="font-bold text-lg text-primary" id="ppPlayerName">Người chơi</h3>
+      <div id="ppCardContainer" class="p-6 rounded-2xl bg-base-200 border border-base-content/10 my-3 min-h-[180px] flex flex-col justify-center items-center transition-all">
+        <span class="text-5xl mb-2" id="ppIcon">🔒</span>
+        <h4 class="font-extrabold text-xl" id="ppRoleTitle">Bài đang úp</h4>
+        <p class="text-xs opacity-80 mt-1" id="ppRoleDesc">Chạm "Lật bài" để xem vai</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnRevealCard" onclick="toggleRevealPassCard()" class="btn btn-warning font-bold h-12">👁️ Lật / Úp bài</button>
+        <button onclick="nextPassPlayer()" class="btn btn-primary font-bold h-12">Người tiếp theo ➡️</button>
+      </div>
+      <div class="modal-action"><form method="dialog"><button class="btn btn-xs btn-ghost">Đóng</button></form></div>
+    </div>
+  </dialog>
+
+  <dialog id="announcementModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box text-center">
+      <h3 class="font-extrabold text-xl mb-2" id="modalTitle">☀️ Thông Báo</h3>
+      <div id="modalBody" class="text-sm space-y-2 my-4"></div>
+      <div class="modal-action justify-center">
+        <button onclick="speakModalText()" class="btn btn-sm btn-secondary">🔊 Đọc to</button>
+        <button onclick="closeAnnouncementModal()" class="btn btn-sm btn-primary font-bold px-6">Tiếp tục</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="editPlayerModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box space-y-3 p-4">
+      <h3 class="font-extrabold text-base text-primary" id="editPlayerTitle">✏️ Sửa người chơi</h3>
+      <div class="form-control">
+        <label class="label py-1"><span class="label-text text-xs font-bold">Vai trò:</span></label>
+        <select id="editPlayerRoleSelect" class="select select-bordered select-sm w-full"></select>
+      </div>
+      <div class="form-control">
+        <label class="label py-1"><span class="label-text text-xs font-bold">Ghi chú nhận diện (VD: Áo đen, Ngồi góc):</span></label>
+        <input id="editPlayerNoteInput" type="text" maxlength="20" placeholder="Nhập ghi chú ngắn..." class="input input-bordered input-sm w-full" />
+      </div>
+      <div class="pt-1">
+        <button onclick="unlinkEditingPlayerDevice()" class="btn btn-xs btn-outline btn-warning w-full">🔌 Gỡ máy đang kết nối ghế này (để máy khác quét QR vào lại)</button>
+      </div>
+      <div class="modal-action">
+        <button onclick="saveEditPlayerModal()" class="btn btn-sm btn-primary font-bold">💾 Lưu thay đổi</button>
+        <form method="dialog"><button class="btn btn-sm btn-ghost">Đóng</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="nightJumpModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box space-y-2 p-4">
+      <h3 class="font-extrabold text-base text-primary">⏩ Chọn bước</h3>
+      <div id="nightJumpList" class="flex flex-col gap-1 max-h-72 overflow-y-auto custom-scroll"></div>
+      <div class="modal-action"><form method="dialog"><button class="btn btn-sm btn-ghost">Đóng</button></form></div>
+    </div>
+  </dialog>
+
+    <dialog id="renameSelfModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box space-y-3 p-4">
+      <h3 class="font-extrabold text-base text-secondary">✏️ Đổi tên hiển thị của bạn</h3>
+      <input id="renameSelfInput" type="text" maxlength="20" placeholder="Nhập tên của bạn..." onkeydown="if(event.key==='Enter') confirmRenameSelf()" class="input input-bordered w-full font-bold" />
+      <div class="modal-action">
+        <button onclick="confirmRenameSelf()" class="btn btn-sm btn-secondary font-bold">💾 Lưu tên</button>
+        <form method="dialog"><button class="btn btn-sm btn-ghost">Đóng</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="appToast" class="hidden fixed left-1/2 -translate-x-1/2 bottom-20 z-50 bg-neutral text-neutral-content px-4 py-2 rounded-2xl shadow-2xl text-xs font-bold border border-white/15 max-w-[92vw] text-center whitespace-normal leading-snug"></div>
+
+  <div class="host-shell-el btm-nav h-16 bg-base-100 border-t border-base-content/15 z-40">
+    <button onclick="switchTab('setup')" id="nav-setup" class="active text-primary"><span class="text-xl">⚙️</span><span class="btm-nav-label text-xs font-bold">Cài đặt</span></button>
+    <button onclick="switchTab('night')" id="nav-night"><span class="text-xl">🌙</span><span class="btm-nav-label text-xs font-bold">Đêm</span></button>
+    <button onclick="switchTab('board')" id="nav-board"><span class="text-xl">☀️</span><span class="btm-nav-label text-xs font-bold">Ngày</span></button>
+    <button onclick="switchTab('log')" id="nav-log"><span class="text-xl">📜</span><span class="btm-nav-label text-xs font-bold">Log</span></button>
+  </div>
+
+  <script src="data.js?v=20261123i" charset="UTF-8"></script>
+  <script src="app.js?v=20261123i" charset="UTF-8"></script>
+</body>
+</html>
